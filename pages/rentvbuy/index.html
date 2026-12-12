@@ -155,6 +155,7 @@
     <button type="button" class="btn-pdf" id="scExport">Save to file</button>
     <button type="button" class="btn-pdf" id="scImport">Load from file</button>
     <input type="file" id="scFile" accept=".json,application/json" hidden>
+    <button type="button" class="btn-pdf" id="btnLoanReview">Export Loan Review JSON</button>
     <button type="button" class="btn-pdf btn-quiet" id="scReset">Reset to defaults</button>
   </div>
   <p class="note" id="scStatus" role="status" aria-live="polite"></p>
@@ -330,11 +331,14 @@
   </div>
 
   <div class="card" style="margin-top: 12px;">
-    <h3>Tax Assumptions <span class="la-tag">OBBBA + CA</span></h3>
+    <h3>Tax Assumptions <span class="la-tag">OBBBA + State</span></h3>
     <div class="input-row-3">
       <div class="input-group"><label>Federal Marginal (%)</label><input type="number" id="inFedRate" value="37" min="0" max="50" step="1">
         <span class="note">OBBBA made TCJA rates permanent.</span>
       </div>
+      <div class="input-group"><label>State</label><select id="inState"><option value="CA" selected>California</option><option value="NY">New York</option><option value="NJ">New Jersey</option><option value="NONE">None / other</option></select></div>
+      <div class="input-group"><label><input type="checkbox" id="inNYC"> Home is in New York City</label></div>
+      <div class="input-group"><label>NY Std Deduction ($)</label><input type="text" id="inNYStdDed" value="16,050"></div>
       <div class="input-group"><label>CA State Rate (%)</label><input type="number" id="inCARate" value="11.3" min="0" max="15" step="0.1">
         <span class="note">2026 MFJ taxable income: 9.3% to $768K, 10.3% to $922K, 11.3% to $1.54M, 12.3% above. Add 1% over $1M.</span>
       </div>
@@ -374,7 +378,7 @@
       <div class="input-group"><label>Closing Costs (%)</label><input type="number" id="inClosePct" value="0.60" min="0" max="6" step="0.25">
         <span class="note">Escrow, title, lender fees.</span>
       </div>
-      <div class="input-group"><label>LA Transfer Tax (%)</label><input type="number" id="inTransferTax" value="0.56" min="0" max="2" step="0.01">
+      <div class="input-group"><label>Transfer Tax (%) — CA county/city, or local where no state layer</label><input type="number" id="inTransferTax" value="0.56" min="0" max="2" step="0.01">
         <span class="note">County 0.11% + City 0.45%.</span>
       </div>
       <div class="input-group"><label>Selling Costs (%)</label><input type="number" id="inSellPct" value="6.0" min="0" max="10" step="0.5">
@@ -545,7 +549,25 @@ var TAX = {
   homeSaleExclusion: 500000,
   capLossOrdinaryLimit: 3000,  // net capital loss usable against ordinary income each year
   ulaTiers: [{ over: 10900000, rate: 0.055 }, { over: 5400000, rate: 0.04 }],
-  ulaIndexRate: 0.03           // assumed yearly indexing of the ULA thresholds
+  ulaIndexRate: 0.03,          // assumed yearly indexing of the ULA thresholds
+  // ── New York (VERIFY against the yearly tax update; sources: Tax Law 1402 et seq., NYC Admin Code 11-2102) ──
+  nyTransferRate: 0.004,        // NYS real estate transfer tax, $2 per $500 of consideration
+  nyMansionTiers: [            // graduated mansion tax on residential, buyer pays (Tax Law 1402(b))
+    { over: 10000000, rate: 0.0325 }, { over: 5000000, rate: 0.025 }, { over: 3000000, rate: 0.0225 },
+    { over: 2000000, rate: 0.015 }, { over: 1000000, rate: 0.0125 }, { over: 0, rate: 0.01 }
+  ],
+  nyCeptvLow: 0.01, nyCeptvHigh: 0.01425, // NYC real property transfer tax: 1% at or below $500k, 1.425% above
+  nySupplementalTiers: [        // NYS supplemental transfer tax, NYC 1-3 family residential (Tax Law 1402-a)
+    { over: 3000000, rate: 0.005 }, { over: 2000000, rate: 0.0025 }, { over: 0, rate: 0 }
+  ],
+  nyMrtHigh: 0.01925, nyMrtLow: 0.018, // NYC mortgage recording tax on the mortgage, by loan size
+  nyPropTaxDedCap: 150000,     // NY caps the real property tax deduction on the NY return (IT-196)
+  njRealtyFeeTiers: [           // NJ realty transfer fee, per $500 of consideration (N.J.S.A. 46:1A-1)
+    { over: 850000, rate: 5.85 }, { over: 550000, rate: 4.80 }, { over: 350000, rate: 4.40 }, { over: 0, rate: 2.90 }
+  ],
+  njMansionTiers: [             // NJ mansion fee on residential over $1M, seller pays since July 2025
+    { over: 3500000, rate: 0.035 }, { over: 2000000, rate: 0.02 }, { over: 1000000, rate: 0.01 }, { over: 0, rate: 0 }
+  ]
 };
 
 // SALT deduction cap for a tax year, after the income phase-down
@@ -560,6 +582,19 @@ function saltCapFor(taxYear, cap2026, magi) {
 
 // Share of mortgage interest that is deductible when the balance is above the debt limit
 function mortgageShare(limit, balance) { return balance > limit ? limit / balance : 1; }
+
+// Tiered rate helper: first tier whose 'over' threshold the value clears
+function tierRate(tiers, value) {
+  for (var i = 0; i < tiers.length; i++) if (value > tiers[i].over) return tiers[i].rate;
+  return 0;
+}
+function nyMansionRate(price) { return tierRate(TAX.nyMansionTiers, price); }
+function nyCeptvRate(value) { return value <= 500000 ? TAX.nyCeptvLow : TAX.nyCeptvHigh; }
+function nySupplementalRate(value) { return tierRate(TAX.nySupplementalTiers, value); }
+function njRealtyTransferFee(value) {
+  var per500 = tierRate(TAX.njRealtyFeeTiers, value);
+  return Math.round(value / 500) * per500 + value * tierRate(TAX.njMansionTiers, value);
+}
 
 // "2027: 30,000; 2028: 60,000" → { modelYear: amount }. Calendar years are converted using the first tax year.
 function parsePlannedCosts(text, firstTaxYear) {
@@ -640,6 +675,10 @@ function runModel(opts) {
   var boxTaxMode = useBox ? el('inBoxTax').value : 'none';
   var inCityLA = el('inCityLA').checked;
   var buyerPaysTransfer = el('inBuyerPaysTransfer').checked;
+  var stateSel = (el('inState') || { value: 'CA' }).value || 'CA';
+  var inNYC = stateSel === 'NY' && (el('inNYC') || { checked: false }).checked;
+  var nyStdDed = pv(el('inNYStdDed').value);
+  var stateRate = (stateSel === 'NONE') ? 0 : caRate;
   var planned = parsePlannedCosts(el('inPlannedCosts').value, firstTaxYear);
 
   // SALT cap in the first tax year (shown in the cost breakdown); later years are worked out in the loop
@@ -653,16 +692,27 @@ function runModel(opts) {
   // ── Upfront ──
   var downPayment = price * downPct;
   var closingCosts = price * closePct;
-  // In Los Angeles the seller customarily pays the transfer tax, so the buyer pays it only when the box is ticked
-  var purchaseTransferTax = buyerPaysTransfer ? price * transferPct : 0;
-  var totalUpfront = downPayment + closingCosts + purchaseTransferTax;
+  // State-specific transfer taxes at purchase. NY: the buyer always pays the mansion tax; the NYS 0.4% and,
+  // in the city, the CEPTV follow the seller-pays convention through the checkbox. NYC adds mortgage recording tax.
+  // NJ: the seller pays the realty transfer fee and, since July 2025, the mansion fee, so the buyer pays nothing.
+  var purchaseTransferTax = 0, mortRecordingTax = 0;
+  var loanAmt = price - downPayment; // needed early for the NYC mortgage recording tax
+  if (stateSel === 'CA') {
+    purchaseTransferTax = buyerPaysTransfer ? price * transferPct : 0;
+  } else if (stateSel === 'NY') {
+    purchaseTransferTax = price * nyMansionRate(price);
+    if (buyerPaysTransfer) purchaseTransferTax += price * TAX.nyTransferRate;
+    if (inNYC) {
+      if (buyerPaysTransfer) purchaseTransferTax += price * nyCeptvRate(price);
+      mortRecordingTax = loanAmt > 0 ? loanAmt * (loanAmt >= 500000 ? TAX.nyMrtHigh : TAX.nyMrtLow) : 0;
+    }
+  }
+  var totalUpfront = downPayment + closingCosts + purchaseTransferTax + mortRecordingTax;
   if (useBox) {
     boxLoanAmt = totalUpfront;
     // the read-only loan box follows the price on the page, not a price being tested by the optimizer
     if (opts.price === undefined) el('inBoxAmt').value = totalUpfront.toLocaleString('en-US', {maximumFractionDigits:0});
   }
-  var loanAmt = price - downPayment;
-
   // ── Enforce the max LTV on the securities-backed loan ──
   var maxLTV = pv(el('inMaxLTV').value) / 100;
   if (!(maxLTV > 0 && maxLTV <= 0.95)) maxLTV = 0.50;
@@ -701,7 +751,7 @@ function runModel(opts) {
     if (rem > 0 && collateral > 0) {
       // Selling triggers capital gains tax (federal LTCG + NIIT, and California), and that tax is paid
       // out of the sale too, so more has to be sold than the purchase needs.
-      var taxPerDollarSold = (1 - costBasisPct) * (ltcgRate + caRate);
+      var taxPerDollarSold = (1 - costBasisPct) * (ltcgRate + stateRate);
       portfolioSold = Math.min(collateral, rem / (1 - taxPerDollarSold));
       liquidationCapGainsTax = portfolioSold * taxPerDollarSold;
       fromLiquidation = portfolioSold - liquidationCapGainsTax; // cash that reaches the purchase
@@ -719,10 +769,10 @@ function runModel(opts) {
   var nPay = mortTerm * 12;
   var monthlyPmt = loanAmt > 0 ? loanAmt * (mr * Math.pow(1+mr, nPay)) / (Math.pow(1+mr, nPay) - 1) : 0;
 
-  // Prop 13: assessed value starts at purchase price, grows max 2%/yr
+  // Prop 13 (California only): assessed value starts at purchase price, grows max 2%/yr.
+  // New York and New Jersey reassess to market value; only California has the $7K homeowner exemption.
   var assessedBase = price;
-  // Homeowner exemption: $7K off assessed value for primary residence
-  var homeownerExemption = 7000;
+  var homeownerExemption = (stateSel === 'CA') ? 7000 : 0;
 
   // ── Year-by-year ──
   var years = [];
@@ -759,9 +809,9 @@ function runModel(opts) {
   for (var y = 1; y <= horizon; y++) {
     homeVal *= (1 + appr);
 
-    // Prop 13: the purchase price is the assessed value for year 1; it can rise at most 2% a year after that,
-    // and never above market value
-    assessed = Math.min(y > 1 ? assessed * 1.02 : assessed, homeVal);
+    // Prop 13 (California): the purchase price is the assessed value for year 1; it can rise at most 2% a year
+    // after that, and never above market value. Elsewhere the home is taxed at market value.
+    assessed = (stateSel === 'CA') ? Math.min(y > 1 ? assessed * 1.02 : assessed, homeVal) : homeVal;
     var taxableAssessed = Math.max(0, assessed - homeownerExemption);
     var annualPropTax = taxableAssessed * propTaxR;
 
@@ -830,7 +880,7 @@ function runModel(opts) {
       var lossVsOrdinary = Math.min(lossPool - lossVsGains, TAX.capLossOrdinaryLimit);
       capLossCarry = lossPool - lossVsGains - lossVsOrdinary;
       fedBoxBenefit = lossVsGains * ltcgRate + lossVsOrdinary * fedRate;
-      caBoxBenefit = (lossVsGains + lossVsOrdinary) * caRate; // California taxes capital gains as ordinary income
+      caBoxBenefit = (lossVsGains + lossVsOrdinary) * stateRate; // NY, NJ and CA all tax capital gains as ordinary income
     } else if (boxTaxMode === 'interest') {
       // Investment interest (§163(d)): limited to net investment income; the rest carries forward
       var intPool = boxInt + invIntCarry;
@@ -852,16 +902,31 @@ function runModel(opts) {
     var fedRenterDed = Math.max(adjFedStdDed, fedRenterItemized - TAX.fedItemizedHaircut * Math.min(fedRenterItemized, fedTopExcess));
     var fedTaxBenefit = Math.max(0, fedOwnerDed - fedRenterDed) * fedRate + fedBoxBenefit;
 
-    // ── California ──
-    // Mortgage interest on the first $1M of acquisition debt; property tax in full (no SALT cap).
-    // State income tax is not deductible, so the renter is assumed to take the standard deduction.
-    var caMortIntDed = yrInterest * mortgageShare(TAX.caMortgageLimit, avgMortBal);
-    var caLimited = caMortIntDed + annualPropTax;
-    // High-income limitation: cut by 6% of federal AGI over the threshold, at most 80%. Investment interest is exempt.
-    var caCut = Math.min(TAX.caItemizedMaxCut * caLimited, TAX.caItemizedRate * Math.max(0, magiY - TAX.caItemizedThreshold * idx));
-    var caItemized = caLimited - caCut + boxInvInt;
-    var adjCAStdDed = caStdDed * idx;
-    var caTaxBenefit = Math.max(0, caItemized - adjCAStdDed) * caRate + caBoxBenefit;
+    // ── State ── (the key keeps the caTaxBenefit name so history and tests stay comparable)
+    var caTaxBenefit = 0;
+    if (stateSel === 'CA') {
+      // California: mortgage interest on the first $1M of acquisition debt; property tax in full (no SALT cap).
+      // State income tax is not deductible, so the renter is assumed to take the standard deduction.
+      var caMortIntDed = yrInterest * mortgageShare(TAX.caMortgageLimit, avgMortBal);
+      var caLimited = caMortIntDed + annualPropTax;
+      // High-income limitation: cut by 6% of federal AGI over the threshold, at most 80%. Investment interest is exempt.
+      var caCut = Math.min(TAX.caItemizedMaxCut * caLimited, TAX.caItemizedRate * Math.max(0, magiY - TAX.caItemizedThreshold * idx));
+      var caItemized = caLimited - caCut + boxInvInt;
+      var adjCAStdDed = caStdDed * idx;
+      caTaxBenefit = Math.max(0, caItemized - adjCAStdDed) * caRate + caBoxBenefit;
+    } else if (stateSel === 'NY') {
+      // New York: mortgage interest follows the federal $750K acquisition-debt limit; property tax is deductible
+      // on the NY return up to $150K; state and local income tax is NOT deductible on the NY return.
+      var nyMortIntDed = yrInterest * mortgageShare(TAX.fedMortgageLimit, avgMortBal);
+      var nyItemized = nyMortIntDed + Math.min(annualPropTax, TAX.nyPropTaxDedCap) + boxInvInt;
+      caTaxBenefit = Math.max(0, nyItemized - nyStdDed * idx) * caRate + caBoxBenefit;
+    } else if (stateSel === 'NJ') {
+      // New Jersey: follows the federal $750K mortgage limit; property tax deductible, but the NJ return taxes
+      // the household's actual situation, so the model uses the NY shape with the NJ standard deduction input.
+      var njMortIntDed = yrInterest * mortgageShare(TAX.fedMortgageLimit, avgMortBal);
+      var njItemized = njMortIntDed + annualPropTax + boxInvInt;
+      caTaxBenefit = Math.max(0, njItemized - caStdDed * idx) * caRate + caBoxBenefit;
+    }
 
     var totalTaxBenefit = fedTaxBenefit + caTaxBenefit;
     var netOwnCost = grossOwnCost - totalTaxBenefit;
@@ -923,23 +988,34 @@ function runModel(opts) {
 
     // Selling costs: agent commissions + transfer tax
     var sellCost = homeVal * sellPct;
-    var exitTransfer = homeVal * transferPct;
-
-    // Measure ULA at exit (City of Los Angeles): 4% or 5.5% of the whole price above the indexed thresholds
-    var ulaRate = 0;
-    if (inCityLA) {
-      for (var t = 0; t < TAX.ulaTiers.length; t++) {
-        if (homeVal > TAX.ulaTiers[t].over * Math.pow(1 + TAX.ulaIndexRate, y)) { ulaRate = TAX.ulaTiers[t].rate; break; }
+    // Exit transfer taxes, by state. California: the entered percent covers the county and city document tax;
+    // Measure ULA rides on top for City of LA homes. New York: NYS 0.4% always, plus the NYC CEPTV and the
+    // supplemental transfer tax inside the city. New Jersey: the seller pays the realty transfer fee, which for
+    // residential sales over $1M includes the tiered mansion fee (since July 2025). None: the entered percent.
+    var exitTransfer = 0, ulaRate = 0, ulaAtExit = 0;
+    if (stateSel === 'CA') {
+      exitTransfer = homeVal * transferPct;
+      if (inCityLA) {
+        for (var t = 0; t < TAX.ulaTiers.length; t++) {
+          if (homeVal > TAX.ulaTiers[t].over * Math.pow(1 + TAX.ulaIndexRate, y)) { ulaRate = TAX.ulaTiers[t].rate; break; }
+        }
       }
+      ulaAtExit = homeVal * ulaRate;
+    } else if (stateSel === 'NY') {
+      exitTransfer = homeVal * TAX.nyTransferRate
+        + (inNYC ? homeVal * nyCeptvRate(homeVal) + homeVal * nySupplementalRate(homeVal) : 0);
+    } else if (stateSel === 'NJ') {
+      exitTransfer = njRealtyTransferFee(homeVal); // seller pays by statute; modeled as an owner cost at exit
+    } else {
+      exitTransfer = homeVal * transferPct;
     }
-    var ulaAtExit = homeVal * ulaRate;
 
     // Capital gains tax at exit. Selling costs and transfer taxes reduce the gain.
     // Purchase closing costs are left out of basis, which slightly overstates the tax.
     var totalGain = homeVal - sellCost - exitTransfer - ulaAtExit - price - purchaseTransferTax;
     var taxableGain = Math.max(0, totalGain - TAX.homeSaleExclusion); // married filing jointly
     var fedCapGains = taxableGain * ltcgRate;
-    var caCapGains = taxableGain * caRate; // CA taxes as ordinary income
+    var caCapGains = taxableGain * stateRate; // CA, NY and NJ all tax the gain as ordinary income
     var totalCapGainsTax = fedCapGains + caCapGains;
 
     var netProceeds = equity - sellCost - exitTransfer - ulaAtExit - totalCapGainsTax - boxBal;
@@ -988,7 +1064,7 @@ function runModel(opts) {
     price: price, horizon: horizon,
     effectiveSALTCap: effectiveSALTCap, saltCapUnphased: saltCapUnphased, saltBaseCap: saltBaseCap, magi: magi,
     maxLTV: maxLTV, collateralGap: collateralGap, boxTaxMode: boxTaxMode, firstTaxYear: firstTaxYear, inCityLA: inCityLA,
-    buyerPaysTransfer: buyerPaysTransfer,
+    buyerPaysTransfer: buyerPaysTransfer, stateSel: stateSel, inNYC: inNYC, mortRecordingTax: mortRecordingTax,
     settlement: settlement, hys: hys,
     rentResetYear: rentResetYear, marketRent: marketRent, rent: rent,
     hysRate: hysRate,
@@ -1088,6 +1164,96 @@ function findMaxPrice(limits) {
 // ═══════════════════════════════════════════════════
 // RENDER
 // ═══════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════
+// LOAN REVIEW EXPORT
+// Builds the JSON the AWM Loan Review report builder consumes
+// (awm-financial-planning assets/loan-review/build.py): one file in, page + PDF out.
+// Client figures live in the exported file, never in this repository.
+// ═══════════════════════════════════════════════════
+function buildLoanReviewJson(m) {
+  m = m || runModel();
+  var y1 = m.years[0], L = m.years[m.years.length - 1];
+  var M_ = function (v) { return '$' + Math.round(v).toLocaleString('en-US'); };
+  var today = new Date();
+  var months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  var updated = months[today.getMonth()] + ' ' + today.getDate() + ', ' + today.getFullYear();
+  var rows = [];
+  if (m.rent > 0) rows.push({ name: 'Rent (current)', value: Math.round(y1.monthlyRent), note: 'Year 1 monthly rent' });
+  rows.push({ name: 'Own ' + M_(m.price) + ' (year 1)', value: Math.round(y1.monthlyOwn),
+              note: 'Mortgage, property tax, insurance, maintenance' + (m.useBox ? ', loan interest' : '') });
+  return {
+    household: 'Household', doc_kind: 'Loan Review', file_slug: 'loan-review',
+    updated: updated,
+    version: 'Advisor-only. Internal draft; not for client distribution. Figures from the rent v buy model; check them into the plan before a client version.',
+    data_dates: 'Model run at the entered inputs; first tax year ' + m.firstTaxYear,
+    headline: (m.useBox
+      ? 'Working draw ' + M_(m.boxLoanAmt) + ' against collateral ' + M_(m.collateral) + ' at ' + (100 * m.boxLoanAmt / m.collateral).toFixed(1) + '% LTV (max ' + (100 * m.maxLTV).toFixed(2) + '%). '
+      : 'No securities-backed loan in this scenario. ')
+      + 'At the ' + m.horizon + ' year horizon, buying is ' + (L.advantage >= 0 ? 'ahead by ' : 'behind by ') + M_(Math.abs(L.advantage)) + ' of net worth.',
+    kpis: [
+      { label: 'Purchase price', value: M_(m.price) },
+      { label: 'Total upfront', value: M_(m.totalUpfront) },
+      { label: 'Working draw', value: m.useBox ? M_(m.boxLoanAmt) : 'No loan', note: m.useBox ? 'Set up only, no draw' : '' },
+      { label: 'LTV at working draw', value: m.useBox ? (100 * m.boxLoanAmt / m.collateral).toFixed(1) + '%' : '-',
+        note: 'Max ' + (100 * m.maxLTV).toFixed(2) + '%', color: (m.useBox && m.boxLoanAmt / m.collateral > 0.45) ? 'bad' : 'good' },
+      { label: 'Own v rent, year 1', value: M_(Math.round(y1.monthlyOwn)) + ' v ' + M_(Math.round(y1.monthlyRent)), note: 'Per month' },
+      { label: 'Net worth at ' + m.horizon + ' yrs', value: (L.advantage >= 0 ? '+' : '-') + M_(Math.abs(L.advantage)), note: 'Owner minus renter',
+        color: L.advantage >= 0 ? 'good' : 'bad' }
+    ],
+    ltv_chart: m.useBox ? {
+      title: 'Draw vs collateral',
+      rows: [{ name: M_(m.boxLoanAmt) + ' draw', ltv: 100 * m.boxLoanAmt / m.collateral,
+               drop: 'Market drop to margin call from the max LTV: about ' + (100 - 100 * m.maxLTV).toFixed(0) + '%' }],
+      target_low: 40, target_high: 45, firm_max: 100 * m.maxLTV,
+      note: 'Single reading from the entered inputs. Run the full simulator ladder before drawing.'
+    } : null,
+    accounts: {
+      title: 'Funding of the purchase',
+      headers: ['Source', 'Amount', 'Note'],
+      rows: [
+        { cells: ['Securities-backed loan', M_(m.fromBox), m.useBox ? 'Drawn against the collateral account' : 'Not used'] },
+        { cells: ['Cash on hand', M_(m.fromSettle + m.fromHYS), 'Settlement and savings applied'] },
+        { cells: ['Portfolio liquidation', M_(m.fromLiquidation), m.portfolioSold > 0 ? 'Sold with ' + M_(m.liquidationCapGainsTax) + ' of tax' : 'None'] },
+        { cells: ['Funding gap', m.fundingGap > 0 ? M_(m.fundingGap) : 'None', m.fundingGap > 0 ? 'The purchase cannot be funded at these inputs' : ''] }
+      ],
+      bars: [
+        { name: 'Securities-backed loan', value: m.fromBox, color: 'hh' },
+        { name: 'Cash on hand', value: m.fromSettle + m.fromHYS, color: 'afi' },
+        { name: 'Portfolio liquidation', value: m.fromLiquidation, color: 'aalt' }
+      ].filter(function (b) { return b.value > 0; }),
+      note: 'Funding waterfall from the model.'
+    },
+    findings: [], // advisor-authored in the JSON before the report is built
+    decisions: {
+      title: 'Decisions to make',
+      headers: ['Decision', 'Owner', 'Status'],
+      rows: [{ cells: ['Proceed with the purchase at these terms', 'Advisor', 'Open'] }]
+    },
+    open_items: {
+      title: 'Open items',
+      headers: ['Item', 'Owner', 'Due'],
+      rows: [{ cells: ['Verify every calculator figure against the plan of record', 'Advisor', 'Before client version'] }]
+    },
+    next_steps: {
+      title: 'Next steps',
+      headers: ['Step', 'Owner', 'When'],
+      rows: [{ cells: ['Turn this internal draft into the client Loan Review', 'Advisor', 'After verification'] }]
+    },
+    cashflow_chart: {
+      title: 'Monthly cost, year 1',
+      rows: rows,
+      take_home: 0,
+      note: 'Year 1 figures. The take-home line is not modeled here; set it from the plan in the report JSON.'
+    },
+    assumptions: [
+      ['Source', 'Rent v buy model (awm-internal-pages), state layer ' + m.stateSel + (m.inNYC ? ' (NYC)' : '')],
+      ['Loan terms', m.useBox ? M_(m.boxLoanAmt) + ' at ' + (100 * m.boxRate).toFixed(2) + '% assumed, rolled every 30 to 60 days' : 'No loan'],
+      ['Horizon', m.horizon + ' years'],
+      ['Status', 'Internal draft from the calculator. Verify every figure against the plan of record before use.']
+    ]
+  };
+}
+
 function render() {
   var m = runModel();
   var yrs = m.years;
@@ -2159,6 +2325,22 @@ try { render(); } catch(e) {
   document.querySelector('.container').prepend(d);
 }
 
+})();
+
+// Loan Review export button
+(function () {
+  var b = document.getElementById('btnLoanReview');
+  if (!b) return;
+  b.addEventListener('click', function () {
+    var data = buildLoanReviewJson(runModel());
+    var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'loan-review.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    var st = document.getElementById('scStatus');
+    if (st) st.textContent = 'Loan Review JSON exported. Build the report with awm-financial-planning assets/loan-review/build.py.';
+  });
 })();
 </script>
 </body>

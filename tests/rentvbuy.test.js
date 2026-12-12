@@ -2,7 +2,7 @@
 // No dependencies. The model is read straight from pages/rentvbuy/index.html.
 'use strict';
 const assert = require('assert');
-const { run, maxPrice, checkPrice, TAX, helpers, defaults } = require('./harness');
+const { run, maxPrice, checkPrice, TAX, helpers, defaults, buildLoanReviewJson } = require('./harness');
 
 let passed = 0, failed = 0;
 function test(name, fn) {
@@ -286,6 +286,65 @@ test('page defaults match the tax table year', () => {
   assert.strictEqual(defaults.inFedStdDed.value, '32,200');
   assert.strictEqual(defaults.inCAStdDed.value, '11,800');
   assert.strictEqual(defaults.inMortRate.value, '7.25');   // 30-year jumbo rate, November 2026; update with the market
+});
+
+
+// ── State layers ── (NY, NJ, NONE added 2026-12-12)
+test('NY: mansion tax is a buyer cost at purchase and the CEPTV and MRT apply in the city', () => {
+  const m = run({ inState: 'NY', inNYC: true, inPrice: '3,500,000', inDownPct: 20, inUseBox: false, inCollateralNoBox: undefined });
+  // Mansion tax tier for $3.5M is 2.25%: 78,750. Down 700,000, closing at 1.5% = 52,500.
+  near(m.purchaseTransferTax, 78750, 1, 'mansion tax');
+  near(m.mortRecordingTax, 2800000 * 0.01925, 1, 'MRT at 1.925% of a 2.8M loan');
+});
+test('NY outside the city: no CEPTV, no mortgage recording tax', () => {
+  const m = run({ inState: 'NY', inNYC: false, inPrice: '3,500,000', inUseBox: false });
+  near(m.mortRecordingTax, 0, 0.01, 'MRT is city-only');
+  assert.ok(m.purchaseTransferTax > 0, 'mansion tax still applies statewide');
+});
+test('NY: property tax follows market value, not the Prop 13 cap', () => {
+  const m = run({ inState: 'NY', inPrice: '3,500,000', inPropTax: 1.2, inAppreciation: 5, inUseBox: false });
+  const L = last(m);
+  // Prop 13 would cap assessed growth at 2%: 5% appreciation must raise the tax faster
+  const y1 = m.years[0], y2 = m.years[1];
+  const growth = (y2.annualPropTax / y1.annualPropTax) - 1;
+  assert.ok(growth > 0.04, 'property tax grows with home value in NY, grew ' + (growth * 100).toFixed(2) + '%');
+});
+test('NY: the state benefit uses the NY standard deduction and the $150K property tax cap', () => {
+  const m = run({ inState: 'NY', inNYStdDed: '16,050', inCARate: 10.85, inPrice: '3,500,000', inPropTax: 3, inUseBox: false });
+  const y1 = m.years[0];
+  assert.ok(y1.caTaxBenefit >= 0 && Number.isFinite(y1.caTaxBenefit));
+  // With a huge property tax, the deduction is capped at 150,000
+  assert.ok(y1.caTaxBenefit <= 150000 * 0.1085 + 1, 'benefit respects the cap');
+});
+test('NJ: the buyer pays no transfer tax at purchase; the exit carries the realty transfer fee', () => {
+  const m = run({ inState: 'NJ', inPrice: '3,500,000', inUseBox: false });
+  near(m.purchaseTransferTax, 0, 0.01, 'NJ buyer pays nothing at purchase');
+  const L = last(m);
+  assert.ok(L.exitTransfer > 0, 'exit transfer is the seller-paid realty transfer fee plus mansion fee');
+  near(L.exitTransfer, Math.round(L.homeVal / 500) * 5.85 + L.homeVal * 0.035, 100, 'NJ tiers for a sale over $3.5M');
+});
+test('NONE: no state tax benefit at any entered state rate', () => {
+  const m = run({ inState: 'NONE', inCARate: 11.3, inCAIncomeTax: '85,000', inUseBox: false });
+  near(sum(m, 'caTaxBenefit'), 0, 0.01, 'state benefit is zero');
+});
+test('NONE: state capital gains are zero at exit', () => {
+  const m = run({ inState: 'NONE', inLTCGRate: 20, inCARate: 11.3, inUseBox: false });
+  const L = last(m);
+  // totalCapGainsTax holds federal + state; with state zeroed it must equal the federal piece alone.
+  // Recompute: federal only = taxableGain * ltcgRate.
+  near(L.totalCapGainsTax, L.taxableGain * 0.20, 1, 'state cap gains are zero');
+});
+test('Loan Review export: the JSON the report builder consumes', () => {
+  const m = run({ inState: 'NY', inNYC: true, inPrice: '3,500,000' });
+  const j = buildLoanReviewJson(m);
+  assert.strictEqual(j.doc_kind, 'Loan Review');
+  assert.strictEqual(j.file_slug, 'loan-review');
+  assert.ok(j.kpis.length === 6);
+  assert.ok(j.headline.indexOf('LTV') > -1);
+  assert.ok(j.ltv_chart && j.ltv_chart.rows.length === 1);
+  assert.ok(j.accounts.rows.length === 4);
+  assert.ok(j.assumptions.length === 4);
+  assert.ok(j.version.indexOf('Advisor-only') === 0);
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
