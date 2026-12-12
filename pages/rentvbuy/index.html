@@ -336,7 +336,7 @@
       <div class="input-group"><label>Federal Marginal (%)</label><input type="number" id="inFedRate" value="37" min="0" max="50" step="1">
         <span class="note">OBBBA made TCJA rates permanent.</span>
       </div>
-      <div class="input-group"><label>State</label><select id="inState"><option value="CA" selected>California</option><option value="NY">New York</option><option value="NJ">New Jersey</option><option value="NONE">None / other</option></select></div>
+      <div class="input-group"><label>State</label><select id="inState"><option value="CA" selected>California</option><option value="NY">New York</option><option value="NJ">New Jersey</option><option value="FL">Florida</option><option value="NONE">None / other</option></select></div>
       <div class="input-group"><label><input type="checkbox" id="inNYC"> Home is in New York City</label></div>
       <div class="input-group"><label>NY Std Deduction ($)</label><input type="text" id="inNYStdDed" value="16,050"></div>
       <div class="input-group"><label>CA State Rate (%)</label><input type="number" id="inCARate" value="11.3" min="0" max="15" step="0.1">
@@ -569,7 +569,12 @@ var TAX = {
   ],
   njMansionTiers: [             // NJ mansion fee on residential over $1M, seller pays since July 2025
     { over: 3500000, rate: 0.035 }, { over: 2000000, rate: 0.02 }, { over: 1000000, rate: 0.01 }, { over: 0, rate: 0 }
-  ]
+  ],
+  // ── Florida, verified against statute text (TaxMCP, 2026-12-12) ──
+  flDocStampRate: 0.007,        // Fla. Stat. 201.02: documentary stamp tax on deeds, 70 cents per $100; consideration
+                                // includes the mortgage, so it applies to the full price; grantor side
+  flIntangibleRate: 0.002,      // Fla. Stat. 199.133: one-time nonrecurring tax of 2 mills on the dollar of the note
+                                // secured by a mortgage on Florida real property; buyer's recording cost
 };
 
 // SALT deduction cap for a tax year, after the income phase-down
@@ -680,7 +685,7 @@ function runModel(opts) {
   var stateSel = (el('inState') || { value: 'CA' }).value || 'CA';
   var inNYC = stateSel === 'NY' && (el('inNYC') || { checked: false }).checked;
   var nyStdDed = pv(el('inNYStdDed').value);
-  var stateRate = (stateSel === 'NONE') ? 0 : caRate;
+  var stateRate = (stateSel === 'NONE' || stateSel === 'FL') ? 0 : caRate; // Florida has no personal income tax
   var planned = parsePlannedCosts(el('inPlannedCosts').value, firstTaxYear);
 
   // SALT cap in the first tax year (shown in the cost breakdown); later years are worked out in the loop
@@ -697,7 +702,7 @@ function runModel(opts) {
   // State-specific transfer taxes at purchase. NY: the buyer always pays the mansion tax; the NYS 0.4% and,
   // in the city, the CEPTV follow the seller-pays convention through the checkbox. NYC adds mortgage recording tax.
   // NJ: the seller pays the realty transfer fee and, since July 2025, the mansion fee, so the buyer pays nothing.
-  var purchaseTransferTax = 0, mortRecordingTax = 0;
+  var purchaseTransferTax = 0, mortRecordingTax = 0, mortIntangibleTax = 0;
   var loanAmt = price - downPayment; // needed early for the NYC mortgage recording tax
   if (stateSel === 'CA') {
     purchaseTransferTax = buyerPaysTransfer ? price * transferPct : 0;
@@ -713,8 +718,14 @@ function runModel(opts) {
       if (inNYC) purchaseTransferTax += price * nyCeptvRate(price);
     }
     if (inNYC) mortRecordingTax = loanAmt > 0 ? loanAmt * (loanAmt >= 500000 ? TAX.nyMrtHigh : TAX.nyMrtLow) : 0;
+  } else if (stateSel === 'FL') {
+    // The 201.02 doc stamp is the grantor's, so it follows the seller-pays checkbox (the consideration
+    // includes the mortgage, so the full price is the base). The 199.133 intangible tax on the new note
+    // is the buyer's recording cost and always applies when the purchase is mortgaged.
+    purchaseTransferTax = buyerPaysTransfer ? price * TAX.flDocStampRate : 0;
+    mortIntangibleTax = loanAmt > 0 ? loanAmt * TAX.flIntangibleRate : 0;
   }
-  var totalUpfront = downPayment + closingCosts + purchaseTransferTax + mortRecordingTax;
+  var totalUpfront = downPayment + closingCosts + purchaseTransferTax + mortRecordingTax + mortIntangibleTax;
   if (useBox) {
     boxLoanAmt = totalUpfront;
     // the read-only loan box follows the price on the page, not a price being tested by the optimizer
@@ -818,7 +829,15 @@ function runModel(opts) {
 
     // Prop 13 (California): the purchase price is the assessed value for year 1; it can rise at most 2% a year
     // after that, and never above market value. Elsewhere the home is taxed at market value.
-    assessed = (stateSel === 'CA') ? Math.min(y > 1 ? assessed * 1.02 : assessed, homeVal) : homeVal;
+    if (stateSel === 'CA') {
+      assessed = Math.min(y > 1 ? assessed * 1.02 : assessed, homeVal);          // Prop 13: 2%/yr cap
+    } else if (stateSel === 'FL') {
+      // Save Our Homes (Fla. Stat. 193.155): a homestead's reassessment can rise at most the lower of
+      // 3% of last year's assessed value or the CPI change (the tax index rate stands in for CPI).
+      assessed = Math.min(y > 1 ? Math.min(assessed * 1.03, assessed * (1 + TAX.indexRate)) : assessed, homeVal);
+    } else {
+      assessed = homeVal;                                                          // NY, NJ, none: market value
+    }
     var taxableAssessed = Math.max(0, assessed - homeownerExemption);
     var annualPropTax = taxableAssessed * propTaxR;
 
@@ -1017,6 +1036,8 @@ function runModel(opts) {
         + (inNYC ? homeVal * nyCeptvRate(homeVal) : 0);
     } else if (stateSel === 'NJ') {
       exitTransfer = njRealtyTransferFee(homeVal); // seller pays by statute; modeled as an owner cost at exit
+    } else if (stateSel === 'FL') {
+      exitTransfer = homeVal * TAX.flDocStampRate; // the 201.02 doc stamp, grantor side
     } else {
       exitTransfer = homeVal * transferPct;
     }
@@ -1053,7 +1074,7 @@ function runModel(opts) {
       ownerMkt: ownerMkt, ownerHYS: ownerHYS, renterMkt: renterMkt, renterHYS: renterHYS,
       sellCost: sellCost, exitTransfer: exitTransfer, ulaAtExit: ulaAtExit, ulaRate: ulaRate,
       taxYear: taxYear, saltCapY: saltCapY, plannedCost: plannedCost,
-      totalCapGainsTax: totalCapGainsTax, taxableGain: taxableGain, totalGain: totalGain,
+      totalCapGainsTax: totalCapGainsTax, caCapGains: caCapGains, taxableGain: taxableGain, totalGain: totalGain,
       netProceeds: netProceeds, boxBal: boxBal,
       renterMonthlySave: renterMonthlySave, ownerMonthlySave: ownerMonthlySave
     });
@@ -1076,6 +1097,7 @@ function runModel(opts) {
     effectiveSALTCap: effectiveSALTCap, saltCapUnphased: saltCapUnphased, saltBaseCap: saltBaseCap, magi: magi,
     maxLTV: maxLTV, collateralGap: collateralGap, boxTaxMode: boxTaxMode, firstTaxYear: firstTaxYear, inCityLA: inCityLA,
     buyerPaysTransfer: buyerPaysTransfer, stateSel: stateSel, inNYC: inNYC, mortRecordingTax: mortRecordingTax,
+    mortIntangibleTax: mortIntangibleTax,
     settlement: settlement, hys: hys,
     rentResetYear: rentResetYear, marketRent: marketRent, rent: rent,
     hysRate: hysRate,

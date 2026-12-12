@@ -87,6 +87,9 @@ New York payer rules, per the statute: the 1402 base tax is the grantor's (selle
 seller-pays checkbox; the 1402-a mansion tax and the 1402-b supplemental are the **grantee's** (buyer's),
 so the model always charges them to the buyer at purchase and never to the owner at exit. The exit carries
 the base tax, the $3M+ city surcharge and the NYC CEPTV only.
+| Florida doc stamp on deeds | 0.7% of consideration, mortgage included, grantor side | Fla. Stat. 201.02 — verified against section text (TaxMCP, 2026-12) |
+| Florida intangible tax on the note | 2 mills (0.2%) on the new mortgage note, buyer's recording cost | Fla. Stat. 199.133 — verified against section text (TaxMCP, 2026-12) |
+| Florida Save Our Homes cap | assessment growth limited to the lower of 3% or the CPI change | Fla. Stat. 193.155 — verified against section text (TaxMCP, 2026-12) |
 | NJ realty transfer fee | $2.90 per $500 to $350K, $4.40 to $550K, $4.80 to $850K, $5.30 to $1M, $5.85 above | N.J.S.A. 46:1A-1; VERIFY at the yearly update |
 | NJ mansion fee (residential over $1M, seller pays since July 2025) | 1% to $2M, 2% to $3.5M, 3.5% above | N.J.S.A. 46:1A-1; confirm against the tax skill's states reference |
 | Home sale exclusion | $500,000 | IRC 121 |
@@ -103,6 +106,7 @@ After updating, change `TAX.baseYear` and the First Tax Year default together, t
 - Insurance is a dollar input. Changing the price by hand does not change it; only the maximum price search scales it.
 - New York: STAR and Enhanced STAR school-tax credits, the NYC personal income tax on the owner's income, county-level mortgage recording taxes outside the city, and cooperative apartment quirks.
 - New Jersey: the ANCHOR rebate program and senior freeze; the state income tax benefit uses the standard deduction shape of the NY layer.
+- Florida: the homestead exemption on assessed value (excluded, so property tax is overstated a little); the Miami-Dade variation (0.60% doc stamp, plus a 0.45% surtax on anything other than single-family); portability of the Save Our Homes differential on a later move.
 - mansion tax and CEPTV brackets are applied to the full price, not margined by tier.
 
 ## State layers
@@ -112,7 +116,8 @@ The Tax Assumptions card selects the state. The layers differ in what they model
 - **California** (the original layer): Prop 13 assessed-value cap, the $7K homeowner exemption, the $1M mortgage limit, the itemized haircut, Measure ULA at exit inside the city.
 - **New York**: market-value property tax (no cap), the $750K federal mortgage limit, property tax deductible on the NY return up to $150K, state income tax not deductible, the NY standard deduction input. Purchase: the buyer always pays the graduated mansion tax; the 0.4% NYS tax and the NYC CEPTV follow the seller-pays checkbox. In the city the buyer also pays the mortgage recording tax on the loan. Exit: 0.4% plus the CEPTV and the supplemental tax in the city.
 - **New Jersey**: market-value property tax, the $750K mortgage limit, property tax deductible in full. The buyer pays no transfer tax at purchase; at exit the seller carries the realty transfer fee plus the tiered mansion fee for residential sales over $1M (seller-paid since July 2025).
-- **None / other**: no state income tax benefit and no state capital gains; the transfer tax percent stays a free input. Use it for Florida and other no-tax states, with the state line supplied by the AWM tax skill where one exists.
+- **Florida** — no state income tax, so no state deduction benefit and no state capital gains. Purchase: the 199.133 intangible tax (2 mills on the new note) is always the buyer's; the 201.02 doc stamp (0.7%, consideration including the mortgage) is the grantor's behind the seller-pays checkbox. Exit: the doc stamp on the sale. Save Our Homes caps assessment growth at the lower of 3% or the index rate (homestead assumed).
+- **None / other**: no state income tax benefit and no state capital gains; the transfer tax percent stays a free input. Use it for states without a layer here, with the state line supplied by the AWM tax skill where one exists.
 
 State figures live in the `TAX` table with the sources above; the NY/NJ rows are marked VERIFY and should be confirmed against the firm's tax references at the yearly update.
 

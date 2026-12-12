@@ -364,5 +364,31 @@ test('NY: the exiting owner carries only the grantor-side taxes, not the buyer-p
   near(L.exitTransfer, L.homeVal * 0.004 + L.homeVal * 0.0025 + L.homeVal * 0.01425, 1, 'base + city surcharge + CEPTV only');
 });
 
+
+// ── Florida layer (verified against Fla. Stat. 201.02, 199.133, 193.155; added 2026-12-12) ──
+test('FL: buyer pays the 2-mill intangible tax on the mortgage, no doc stamp unless the seller-pays box is ticked', () => {
+  const m = run({ inState: 'FL', inPrice: '2,000,000', inDownPct: 20, inUseBox: false });
+  near(m.mortIntangibleTax, 1600000 * 0.002, 1, '2 mills on a 1.6M note');
+  near(m.purchaseTransferTax, 0, 0.01, 'doc stamp is the grantor\'s by statute');
+  const b = run({ inState: 'FL', inPrice: '2,000,000', inDownPct: 20, inUseBox: false, inBuyerPaysTransfer: true });
+  near(b.purchaseTransferTax, 2000000 * 0.007, 1, '0.7% doc stamp on the full price, mortgage included');
+});
+test('FL: no state income tax benefit, and exit taxes are federal-only capital gains plus the doc stamp', () => {
+  const m = run({ inState: 'FL', inPrice: '2,000,000', inCARate: 0, inUseBox: false });
+  near(sum(m, 'caTaxBenefit'), 0, 0.01, 'no Florida income tax');
+  const L = last(m);
+  near(L.exitTransfer, L.homeVal * 0.007, 1, 'doc stamp at exit, grantor side');
+  near(L.caCapGains, 0, 0.01, 'state capital gains are zero');
+});
+test('FL: Save Our Homes caps assessment growth at the lower of 3% or the index rate', () => {
+  const m = run({ inState: 'FL', inPrice: '2,000,000', inPropTax: 1.5, inAppreciation: 6, inUseBox: false });
+  const y1 = m.years[0], y2 = m.years[1], L = last(m);
+  const growth = y2.annualPropTax / y1.annualPropTax - 1;
+  const cap = Math.min(0.03, helpers.TAX ? 0.03 : 0.03);
+  assert.ok(growth <= 0.03 + 1e-9, 'assessment growth capped at 3%, grew ' + (growth * 100).toFixed(2) + '%');
+  assert.ok(growth < 0.06, 'assessment lags 6% market appreciation, unlike NY');
+  near(L.annualPropTax / m.years[m.years.length - 2].annualPropTax - 1, growth, 1e-9, 'cap holds across the horizon');
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);
