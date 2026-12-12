@@ -5,6 +5,21 @@ const {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } = Recharts;
 
+// ── Top ordinary and LTCG rates by state, one source of truth ──
+// Federal 37% ordinary, 20% LTCG, 3.8% NIIT (2026); NJ 10.75%, NY 10.90%.
+// Keep in step with awm-tax-planning tax_constants_2026.py and verify at the yearly tax update.
+const RATES = {
+  federalOrdinary: 37,
+  federalLtcg: 20,
+  niit: 3.8,
+  nj: 10.75,
+  ny: 10.90,
+};
+const topRate = (state) => RATES.federalOrdinary + RATES[state] + RATES.niit;
+const ltcgRate = (state) => RATES.federalLtcg + RATES[state] + RATES.niit;
+const EXAMPLE_LOSS = 300000;
+
+
 /* ---------- Inline lucide-style icons (replacing lucide-react) ---------- */
 const iconBase = {
   xmlns: "http://www.w3.org/2000/svg",
@@ -192,11 +207,11 @@ function App() {
             {/* Presets */}
             <div className="mt-4 md:mt-0 flex flex-wrap gap-2">
               <span className="text-sm text-slate-500 flex items-center mr-2">Tax Presets:</span>
-              <button onClick={() => applyPreset(51.70)} className="px-3 py-1.5 text-xs font-semibold bg-blue-50 text-blue-700 rounded-md hover:bg-blue-100 border border-blue-200 transition-colors">
-                NY (51.70%)
+              <button onClick={() => applyPreset(topRate('ny'))} className="px-3 py-1.5 text-xs font-semibold bg-blue-50 text-blue-700 rounded-md hover:bg-blue-100 border border-blue-200 transition-colors">
+                NY ({topRate('ny').toFixed(2)}%)
               </button>
-              <button onClick={() => applyPreset(51.55)} className="px-3 py-1.5 text-xs font-semibold bg-blue-50 text-blue-700 rounded-md hover:bg-blue-100 border border-blue-200 transition-colors">
-                NJ (51.55%)
+              <button onClick={() => applyPreset(topRate('nj'))} className="px-3 py-1.5 text-xs font-semibold bg-blue-50 text-blue-700 rounded-md hover:bg-blue-100 border border-blue-200 transition-colors">
+                NJ ({topRate('nj').toFixed(2)}%)
               </button>
               <button onClick={() => applyPreset(37.0)} className="px-3 py-1.5 text-xs font-semibold bg-slate-100 text-slate-700 rounded-md hover:bg-slate-200 border border-slate-200 transition-colors">
                 Fed Only (37%)
@@ -357,10 +372,10 @@ function App() {
               </p>
               <ul className="list-disc pl-5 space-y-2">
                 <li>
-                  <strong className="text-slate-800">New Jersey Resident:</strong> Facing a combined top marginal ordinary rate of 51.55% (37% Federal + 10.75% NJ + 3.8% NIIT), a $300,000 ordinary loss on a $1M investment yields roughly $154,650 in hard cash tax savings in year one.
+                  <strong className="text-slate-800">New Jersey Resident:</strong> Facing a combined top marginal ordinary rate of {topRate('nj').toFixed(2)}% ({RATES.federalOrdinary}% Federal + {RATES.nj}% NJ + {RATES.niit}% NIIT), a ${EXAMPLE_LOSS.toLocaleString()} ordinary loss on a $1M investment yields roughly ${(EXAMPLE_LOSS * topRate('nj') / 100).toLocaleString('en-US', { maximumFractionDigits: 0 })} in hard cash tax savings in year one.
                 </li>
                 <li>
-                  <strong className="text-slate-800">New York Resident:</strong> Facing a top combined marginal rate of 51.70% (37% Federal + 10.90% NY + 3.8% NIIT), that same $300,000 ordinary loss yields approximately $155,100 in year-one tax savings.
+                  <strong className="text-slate-800">New York Resident:</strong> Facing a top combined marginal rate of {topRate('ny').toFixed(2)}% ({RATES.federalOrdinary}% Federal + {RATES.ny}% NY + {RATES.niit}% NIIT), that same ${EXAMPLE_LOSS.toLocaleString()} ordinary loss yields approximately {(EXAMPLE_LOSS * topRate('ny') / 100).toLocaleString('en-US', { maximumFractionDigits: 0 })} in year-one tax savings.
                 </li>
               </ul>
 
@@ -373,7 +388,7 @@ function App() {
                 <p className="mb-2">The generation of ordinary deductions lowers your cost basis. The tool mitigates this via three sophisticated exit paths:</p>
                 <ul className="list-disc pl-5 space-y-1">
                   <li><strong>Tax-Loss Harvesting:</strong> Building up excess capital loss carryforwards via the long/short overlay to absorb the eventual exit gains.</li>
-                  <li><strong>Tax Character Arbitrage:</strong> Paying Long-Term Capital Gains (LTCG) rates upon redemption (NJ: 34.55%, NY: 34.70%), permanently avoiding the ~51.55% ordinary rates.</li>
+                  <li><strong>Tax Character Arbitrage:</strong> Paying Long-Term Capital Gains (LTCG) rates upon redemption (NJ: {ltcgRate('nj').toFixed(2)}%, NY: {ltcgRate('ny').toFixed(2)}%), permanently avoiding the ~{topRate('nj').toFixed(2)}% ordinary rates.</li>
                   <li><strong>Step-Up in Basis:</strong> Holding the asset within the estate until death (IRC § 1014), permanently eliminating the deferred liability.</li>
                 </ul>
               </div>

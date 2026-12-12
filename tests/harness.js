@@ -31,7 +31,7 @@ const start = main.indexOf('"use strict";');
 const end = main.indexOf('function render()');
 if (start < 0 || end < 0) throw new Error('Could not find the model in ' + PAGE);
 const factory = new Function('document',
-  main.slice(start, end) + '\nreturn { runModel: runModel, TAX: TAX, saltCapFor: saltCapFor, mortgageShare: mortgageShare, parsePlannedCosts: parsePlannedCosts, findMaxPrice: findMaxPrice, checkPrice: checkPrice };');
+  main.slice(start, end) + '\nreturn { runModel: runModel, TAX: TAX, saltCapFor: saltCapFor, mortgageShare: mortgageShare, parsePlannedCosts: parsePlannedCosts, findMaxPrice: findMaxPrice, checkPrice: checkPrice, buildLoanReviewJson: buildLoanReviewJson, nyMansionRate: nyMansionRate, nyCeptvRate: nyCeptvRate, njRealtyTransferFee: njRealtyTransferFee };');
 
 const defaults = readDefaults();
 
@@ -54,4 +54,5 @@ module.exports = {
   run: (overrides, opts) => build(overrides).runModel(opts || {}),
   maxPrice: (overrides, limits) => build(overrides).findMaxPrice(Object.assign({ keepPct: 0, reserve: 0, scaleInsurance: false }, limits)),
   checkPrice: (overrides, price, limits) => build(overrides).checkPrice(price, Object.assign({ keepPct: 0, reserve: 0, scaleInsurance: false }, limits)),
+  buildLoanReviewJson: (m) => base.buildLoanReviewJson(m),
 };

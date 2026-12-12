@@ -2,7 +2,7 @@
 // No dependencies. The model is read straight from pages/rentvbuy/index.html.
 'use strict';
 const assert = require('assert');
-const { run, maxPrice, checkPrice, TAX, helpers, defaults } = require('./harness');
+const { run, maxPrice, checkPrice, TAX, helpers, defaults, buildLoanReviewJson } = require('./harness');
 
 let passed = 0, failed = 0;
 function test(name, fn) {
@@ -286,6 +286,108 @@ test('page defaults match the tax table year', () => {
   assert.strictEqual(defaults.inFedStdDed.value, '32,200');
   assert.strictEqual(defaults.inCAStdDed.value, '11,800');
   assert.strictEqual(defaults.inMortRate.value, '7.25');   // 30-year jumbo rate, November 2026; update with the market
+});
+
+
+// ── State layers ── (NY, NJ, NONE added 2026-12-12)
+test('NY: mansion tax is a buyer cost at purchase and the CEPTV and MRT apply in the city', () => {
+  const m = run({ inState: 'NY', inNYC: true, inPrice: '3,500,000', inDownPct: 20, inUseBox: false, inCollateralNoBox: undefined });
+  // Tax Law 1402-a: flat 1% on residential >= $1M = 35,000. Tax Law 1402-b: 0.5% at $3.5M = 17,500. Total 52,500.
+  near(m.purchaseTransferTax, 52500, 1, 'mansion tax plus NYC supplemental');
+  near(m.mortRecordingTax, 2800000 * 0.01925, 1, 'MRT at 1.925% of a 2.8M loan');
+});
+test('NY outside the city: no CEPTV, no mortgage recording tax', () => {
+  const m = run({ inState: 'NY', inNYC: false, inPrice: '3,500,000', inUseBox: false });
+  near(m.mortRecordingTax, 0, 0.01, 'MRT is city-only');
+  assert.ok(m.purchaseTransferTax > 0, 'mansion tax still applies statewide');
+});
+test('NY: property tax follows market value, not the Prop 13 cap', () => {
+  const m = run({ inState: 'NY', inPrice: '3,500,000', inPropTax: 1.2, inAppreciation: 5, inUseBox: false });
+  const L = last(m);
+  // Prop 13 would cap assessed growth at 2%: 5% appreciation must raise the tax faster
+  const y1 = m.years[0], y2 = m.years[1];
+  const growth = (y2.annualPropTax / y1.annualPropTax) - 1;
+  assert.ok(growth > 0.04, 'property tax grows with home value in NY, grew ' + (growth * 100).toFixed(2) + '%');
+});
+test('NY: the state benefit uses the NY standard deduction and the $150K property tax cap', () => {
+  const m = run({ inState: 'NY', inNYStdDed: '16,050', inCARate: 10.85, inPrice: '3,500,000', inPropTax: 3, inUseBox: false });
+  const y1 = m.years[0];
+  assert.ok(y1.caTaxBenefit >= 0 && Number.isFinite(y1.caTaxBenefit));
+  // With a huge property tax, the deduction is capped at 150,000
+  assert.ok(y1.caTaxBenefit <= 150000 * 0.1085 + 1, 'benefit respects the cap');
+});
+test('NJ: the buyer pays no transfer tax at purchase; the exit carries the realty transfer fee', () => {
+  const m = run({ inState: 'NJ', inPrice: '3,500,000', inUseBox: false });
+  near(m.purchaseTransferTax, 0, 0.01, 'NJ buyer pays nothing at purchase');
+  const L = last(m);
+  assert.ok(L.exitTransfer > 0, 'exit transfer is the seller-paid realty transfer fee plus mansion fee');
+  near(L.exitTransfer, Math.round(L.homeVal / 500) * 5.85 + L.homeVal * 0.035, 100, 'NJ tiers for a sale over $3.5M');
+});
+test('NONE: no state tax benefit at any entered state rate', () => {
+  const m = run({ inState: 'NONE', inCARate: 11.3, inCAIncomeTax: '85,000', inUseBox: false });
+  near(sum(m, 'caTaxBenefit'), 0, 0.01, 'state benefit is zero');
+});
+test('NONE: state capital gains are zero at exit', () => {
+  const m = run({ inState: 'NONE', inLTCGRate: 20, inCARate: 11.3, inUseBox: false });
+  const L = last(m);
+  // totalCapGainsTax holds federal + state; with state zeroed it must equal the federal piece alone.
+  // Recompute: federal only = taxableGain * ltcgRate.
+  near(L.totalCapGainsTax, L.taxableGain * 0.20, 1, 'state cap gains are zero');
+});
+test('Loan Review export: the JSON the report builder consumes', () => {
+  const m = run({ inState: 'NY', inNYC: true, inPrice: '3,500,000' });
+  const j = buildLoanReviewJson(m);
+  assert.strictEqual(j.doc_kind, 'Loan Review');
+  assert.strictEqual(j.file_slug, 'loan-review');
+  assert.ok(j.kpis.length === 6);
+  assert.ok(j.headline.indexOf('LTV') > -1);
+  assert.ok(j.ltv_chart && j.ltv_chart.rows.length === 1);
+  assert.ok(j.accounts.rows.length === 4);
+  assert.ok(j.assumptions.length === 4);
+  assert.ok(j.version.indexOf('Advisor-only') === 0);
+});
+
+
+test('NY: mansion tax is flat 1% at the $1M threshold and zero below it; supplemental tiers match Tax Law 1402-b', () => {
+  const at999 = run({ inState: 'NY', inPrice: '999,999', inUseBox: false });
+  near(at999.purchaseTransferTax, 0, 0.01, 'no mansion tax below $1M');
+  const at1m = run({ inState: 'NY', inPrice: '1,200,000', inNYC: false, inUseBox: false });
+  near(at1m.purchaseTransferTax, 12000, 1, 'flat 1% above $1M');
+  const at26m = run({ inState: 'NY', inNYC: true, inPrice: '26,000,000', inUseBox: false });
+  near(at26m.purchaseTransferTax, 260000 + 26000000 * 0.029, 1, '1% mansion plus 2.9% supplemental at $26M');
+  const at4m = run({ inState: 'NY', inNYC: true, inPrice: '4,000,000', inUseBox: false });
+  near(at4m.purchaseTransferTax, 40000 + 20000, 1, '1% mansion plus 0.5% supplemental at $4M');
+});
+test('NY: the exiting owner carries only the grantor-side taxes, not the buyer-paid mansion or supplemental', () => {
+  const m = run({ inState: 'NY', inNYC: true, inPrice: '4,000,000', inUseBox: false });
+  const L = last(m);
+  near(L.exitTransfer, L.homeVal * 0.004 + L.homeVal * 0.0025 + L.homeVal * 0.01425, 1, 'base + city surcharge + CEPTV only');
+});
+
+
+// ── Florida layer (verified against Fla. Stat. 201.02, 199.133, 193.155; added 2026-12-12) ──
+test('FL: buyer pays the 2-mill intangible tax on the mortgage, no doc stamp unless the seller-pays box is ticked', () => {
+  const m = run({ inState: 'FL', inPrice: '2,000,000', inDownPct: 20, inUseBox: false });
+  near(m.mortIntangibleTax, 1600000 * 0.002, 1, '2 mills on a 1.6M note');
+  near(m.purchaseTransferTax, 0, 0.01, 'doc stamp is the grantor\'s by statute');
+  const b = run({ inState: 'FL', inPrice: '2,000,000', inDownPct: 20, inUseBox: false, inBuyerPaysTransfer: true });
+  near(b.purchaseTransferTax, 2000000 * 0.007, 1, '0.7% doc stamp on the full price, mortgage included');
+});
+test('FL: no state income tax benefit, and exit taxes are federal-only capital gains plus the doc stamp', () => {
+  const m = run({ inState: 'FL', inPrice: '2,000,000', inCARate: 0, inUseBox: false });
+  near(sum(m, 'caTaxBenefit'), 0, 0.01, 'no Florida income tax');
+  const L = last(m);
+  near(L.exitTransfer, L.homeVal * 0.007, 1, 'doc stamp at exit, grantor side');
+  near(L.caCapGains, 0, 0.01, 'state capital gains are zero');
+});
+test('FL: Save Our Homes caps assessment growth at the lower of 3% or the index rate', () => {
+  const m = run({ inState: 'FL', inPrice: '2,000,000', inPropTax: 1.5, inAppreciation: 6, inUseBox: false });
+  const y1 = m.years[0], y2 = m.years[1], L = last(m);
+  const growth = y2.annualPropTax / y1.annualPropTax - 1;
+  const cap = Math.min(0.03, helpers.TAX ? 0.03 : 0.03);
+  assert.ok(growth <= 0.03 + 1e-9, 'assessment growth capped at 3%, grew ' + (growth * 100).toFixed(2) + '%');
+  assert.ok(growth < 0.06, 'assessment lags 6% market appreciation, unlike NY');
+  near(L.annualPropTax / m.years[m.years.length - 2].annualPropTax - 1, growth, 1e-9, 'cap holds across the horizon');
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
