@@ -550,15 +550,17 @@ var TAX = {
   capLossOrdinaryLimit: 3000,  // net capital loss usable against ordinary income each year
   ulaTiers: [{ over: 10900000, rate: 0.055 }, { over: 5400000, rate: 0.04 }],
   ulaIndexRate: 0.03,          // assumed yearly indexing of the ULA thresholds
-  // ── New York (VERIFY against the yearly tax update; sources: Tax Law 1402 et seq., NYC Admin Code 11-2102) ──
-  nyTransferRate: 0.004,        // NYS real estate transfer tax, $2 per $500 of consideration
-  nyMansionTiers: [            // graduated mansion tax on residential, buyer pays (Tax Law 1402(b))
-    { over: 10000000, rate: 0.0325 }, { over: 5000000, rate: 0.025 }, { over: 3000000, rate: 0.0225 },
-    { over: 2000000, rate: 0.015 }, { over: 1000000, rate: 0.0125 }, { over: 0, rate: 0.01 }
+  // ── New York, verified against Tax Law text (TaxMCP, 2026-12-12). NYC Admin Code items stay VERIFY. ──
+  nyTransferRate: 0.004,        // Tax Law 1402(a)(1): base transfer tax, $2 per $500 of consideration, grantor side
+  nyCitySurchargeRate: 0.0025,  // Tax Law 1402(a)(2): extra $1.25 per $500 in a city of 1M+, residential consideration >= $3M
+  nyMansionTiers: [             // Tax Law 1402-a: additional tax, flat 1% on residential >= $1M, GRANTEE (buyer) pays, statewide
+    { over: 1000000, rate: 0.01 }, { over: 0, rate: 0 }
   ],
-  nyCeptvLow: 0.01, nyCeptvHigh: 0.01425, // NYC real property transfer tax: 1% at or below $500k, 1.425% above
-  nySupplementalTiers: [        // NYS supplemental transfer tax, NYC 1-3 family residential (Tax Law 1402-a)
-    { over: 3000000, rate: 0.005 }, { over: 2000000, rate: 0.0025 }, { over: 0, rate: 0 }
+  nyCeptvLow: 0.01, nyCeptvHigh: 0.01425, // NYC real property transfer tax: 1% at or below $500k, 1.425% above (VERIFY, city code)
+  nySupplementalTiers: [        // Tax Law 1402-b: supplemental tax in a city of 1M+, residential >= $2M, GRANTEE (buyer) pays
+    { over: 25000000, rate: 0.029 }, { over: 20000000, rate: 0.0275 }, { over: 15000000, rate: 0.025 },
+    { over: 10000000, rate: 0.0225 }, { over: 5000000, rate: 0.0125 }, { over: 3000000, rate: 0.005 },
+    { over: 2000000, rate: 0.0025 }, { over: 0, rate: 0 }
   ],
   nyMrtHigh: 0.01925, nyMrtLow: 0.018, // NYC mortgage recording tax on the mortgage, by loan size
   nyPropTaxDedCap: 150000,     // NY caps the real property tax deduction on the NY return (IT-196)
@@ -700,12 +702,17 @@ function runModel(opts) {
   if (stateSel === 'CA') {
     purchaseTransferTax = buyerPaysTransfer ? price * transferPct : 0;
   } else if (stateSel === 'NY') {
+    // Grantee pays by statute: the 1402-a mansion tax (flat 1% on residential >= $1M) and, in the city,
+    // the 1402-b supplemental (graduated, residential >= $2M). The 1402 base tax and the NYC CEPTV are
+    // grantor-side and follow the seller-pays convention through the checkbox.
     purchaseTransferTax = price * nyMansionRate(price);
-    if (buyerPaysTransfer) purchaseTransferTax += price * TAX.nyTransferRate;
-    if (inNYC) {
-      if (buyerPaysTransfer) purchaseTransferTax += price * nyCeptvRate(price);
-      mortRecordingTax = loanAmt > 0 ? loanAmt * (loanAmt >= 500000 ? TAX.nyMrtHigh : TAX.nyMrtLow) : 0;
+    if (inNYC) purchaseTransferTax += price * nySupplementalRate(price);
+    if (buyerPaysTransfer) {
+      purchaseTransferTax += price * TAX.nyTransferRate
+        + (inNYC && price >= 3000000 ? price * TAX.nyCitySurchargeRate : 0);
+      if (inNYC) purchaseTransferTax += price * nyCeptvRate(price);
     }
+    if (inNYC) mortRecordingTax = loanAmt > 0 ? loanAmt * (loanAmt >= 500000 ? TAX.nyMrtHigh : TAX.nyMrtLow) : 0;
   }
   var totalUpfront = downPayment + closingCosts + purchaseTransferTax + mortRecordingTax;
   if (useBox) {
@@ -1002,8 +1009,12 @@ function runModel(opts) {
       }
       ulaAtExit = homeVal * ulaRate;
     } else if (stateSel === 'NY') {
+      // The exiting owner is the GRANTOR: the 1402-a mansion tax and the 1402-b supplemental at the exit
+      // sale are the next buyer's, not the owner's, so they stay out. The owner carries the 1402 base tax
+      // (plus the 1402(a)(2) city surcharge on residential >= $3M) and, in the city, the CEPTV.
       exitTransfer = homeVal * TAX.nyTransferRate
-        + (inNYC ? homeVal * nyCeptvRate(homeVal) + homeVal * nySupplementalRate(homeVal) : 0);
+        + (inNYC && homeVal >= 3000000 ? homeVal * TAX.nyCitySurchargeRate : 0)
+        + (inNYC ? homeVal * nyCeptvRate(homeVal) : 0);
     } else if (stateSel === 'NJ') {
       exitTransfer = njRealtyTransferFee(homeVal); // seller pays by statute; modeled as an owner cost at exit
     } else {

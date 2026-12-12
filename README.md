@@ -75,13 +75,18 @@ All figures are married filing jointly. The dollar amounts sit in two places:
 | California itemized deduction limitation threshold | $521,561 (the 2025 figure of $504,411 indexed 3.4%) | Cal. Rev. and Tax. Code 17077; confirm against the Schedule CA (540) instructions when published |
 | California brackets | 9.3% to $768,218, 10.3% to $921,854, 11.3% to $1,536,426, then 12.3%; plus 1% over $1,000,000 | FTB yearly indexing; Cal. Rev. and Tax. Code 17043 |
 | Measure ULA | 4% above $5.4M, 5.5% above $10.9M | City of Los Angeles, adjusted each July 1 |
-| NYS transfer tax | 0.4% | Tax Law 1402; VERIFY at the yearly update |
-| NY mansion tax | 1% to $1M, 1.25% to $2M, 1.5% to $3M, 2.25% to $5M, 2.5% to $10M, 3.25% above | Tax Law 1402(b); VERIFY at the yearly update |
-| NYC CEPTV | 1% to $500K, 1.425% above | NYC Admin Code 11-2102 |
-| NYS supplemental transfer tax (NYC 1-3 family, $2M+) | 0.25% to $3M, 0.5% above | Tax Law 1402-a; VERIFY at the yearly update |
-| NYC mortgage recording tax | 1.8% under $500K, 1.925% at or above | NYC Admin Code; VERIFY at the yearly update |
+| NYS transfer tax (grantor side) | 0.4%, plus 0.25% more in a city of 1M+ on residential consideration of $3M+ | Tax Law 1402(a)(1)-(2) — verified against section text (TaxMCP, 2026-12) |
+| NY mansion tax (grantee/buyer pays, statewide) | flat 1% on residential consideration of $1M+ | Tax Law 1402-a — verified against section text (TaxMCP, 2026-12) |
+| NYC supplemental transfer tax (grantee/buyer pays, cities of 1M+) | 0.25% $2-3M, 0.5% $3-5M, 1.25% $5-10M, 2.25% $10-15M, 2.5% $15-20M, 2.75% $20-25M, 2.9% $25M+ | Tax Law 1402-b — verified against section text (TaxMCP, 2026-12) |
+| NYC CEPTV (grantor side) | 1% to $500K, 1.425% above | NYC Admin Code 11-2102; VERIFY, city code |
+| NYC mortgage recording tax | 1.8% under $500K, 1.925% at or above | NYC Admin Code; VERIFY, city code |
 | NY property tax deduction cap | $150,000 | NY IT-196; VERIFY at the yearly update |
 | NY standard deduction | $16,050 | NY yearly indexing; the page default must move with it |
+
+New York payer rules, per the statute: the 1402 base tax is the grantor's (seller's), so it follows the
+seller-pays checkbox; the 1402-a mansion tax and the 1402-b supplemental are the **grantee's** (buyer's),
+so the model always charges them to the buyer at purchase and never to the owner at exit. The exit carries
+the base tax, the $3M+ city surcharge and the NYC CEPTV only.
 | NJ realty transfer fee | $2.90 per $500 to $350K, $4.40 to $550K, $4.80 to $850K, $5.30 to $1M, $5.85 above | N.J.S.A. 46:1A-1; VERIFY at the yearly update |
 | NJ mansion fee (residential over $1M, seller pays since July 2025) | 1% to $2M, 2% to $3.5M, 3.5% above | N.J.S.A. 46:1A-1; confirm against the tax skill's states reference |
 | Home sale exclusion | $500,000 | IRC 121 |

@@ -292,8 +292,8 @@ test('page defaults match the tax table year', () => {
 // ── State layers ── (NY, NJ, NONE added 2026-12-12)
 test('NY: mansion tax is a buyer cost at purchase and the CEPTV and MRT apply in the city', () => {
   const m = run({ inState: 'NY', inNYC: true, inPrice: '3,500,000', inDownPct: 20, inUseBox: false, inCollateralNoBox: undefined });
-  // Mansion tax tier for $3.5M is 2.25%: 78,750. Down 700,000, closing at 1.5% = 52,500.
-  near(m.purchaseTransferTax, 78750, 1, 'mansion tax');
+  // Tax Law 1402-a: flat 1% on residential >= $1M = 35,000. Tax Law 1402-b: 0.5% at $3.5M = 17,500. Total 52,500.
+  near(m.purchaseTransferTax, 52500, 1, 'mansion tax plus NYC supplemental');
   near(m.mortRecordingTax, 2800000 * 0.01925, 1, 'MRT at 1.925% of a 2.8M loan');
 });
 test('NY outside the city: no CEPTV, no mortgage recording tax', () => {
@@ -345,6 +345,23 @@ test('Loan Review export: the JSON the report builder consumes', () => {
   assert.ok(j.accounts.rows.length === 4);
   assert.ok(j.assumptions.length === 4);
   assert.ok(j.version.indexOf('Advisor-only') === 0);
+});
+
+
+test('NY: mansion tax is flat 1% at the $1M threshold and zero below it; supplemental tiers match Tax Law 1402-b', () => {
+  const at999 = run({ inState: 'NY', inPrice: '999,999', inUseBox: false });
+  near(at999.purchaseTransferTax, 0, 0.01, 'no mansion tax below $1M');
+  const at1m = run({ inState: 'NY', inPrice: '1,200,000', inNYC: false, inUseBox: false });
+  near(at1m.purchaseTransferTax, 12000, 1, 'flat 1% above $1M');
+  const at26m = run({ inState: 'NY', inNYC: true, inPrice: '26,000,000', inUseBox: false });
+  near(at26m.purchaseTransferTax, 260000 + 26000000 * 0.029, 1, '1% mansion plus 2.9% supplemental at $26M');
+  const at4m = run({ inState: 'NY', inNYC: true, inPrice: '4,000,000', inUseBox: false });
+  near(at4m.purchaseTransferTax, 40000 + 20000, 1, '1% mansion plus 0.5% supplemental at $4M');
+});
+test('NY: the exiting owner carries only the grantor-side taxes, not the buyer-paid mansion or supplemental', () => {
+  const m = run({ inState: 'NY', inNYC: true, inPrice: '4,000,000', inUseBox: false });
+  const L = last(m);
+  near(L.exitTransfer, L.homeVal * 0.004 + L.homeVal * 0.0025 + L.homeVal * 0.01425, 1, 'base + city surcharge + CEPTV only');
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
