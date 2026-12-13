@@ -309,12 +309,17 @@ test('NY: property tax follows market value, not the Prop 13 cap', () => {
   const growth = (y2.annualPropTax / y1.annualPropTax) - 1;
   assert.ok(growth > 0.04, 'property tax grows with home value in NY, grew ' + (growth * 100).toFixed(2) + '%');
 });
-test('NY: the state benefit uses the NY standard deduction and the $150K property tax cap', () => {
-  const m = run({ inState: 'NY', inNYStdDed: '16,050', inCARate: 10.85, inPrice: '3,500,000', inPropTax: 3, inUseBox: false });
+test('NY: property tax is fully deductible on the NY return, with no $150K cap', () => {
+  const m = run({ inState: 'NY', inNYStdDed: '16,050', inCARate: 10.85, inPrice: '3,500,000', inPropTax: 10, inUseBox: false });
   const y1 = m.years[0];
   assert.ok(y1.caTaxBenefit >= 0 && Number.isFinite(y1.caTaxBenefit));
-  // With a huge property tax, the deduction is capped at 150,000
-  assert.ok(y1.caTaxBenefit <= 150000 * 0.1085 + 1, 'benefit respects the cap');
+  // A $350,000 property tax bill must NOT be cut back to $150,000: the deduction is uncapped
+  // (Tax Law 615; NY DTF IT-196: state and local taxes not subject to the federal SALT limit).
+  const nyStdDed = 16050;
+  const avgMortBal = (m.loanAmt + y1.mortBal) / 2;
+  const ded = Math.max(0, y1.yrInterest * helpers.mortgageShare(750000, avgMortBal) + y1.boxInt + y1.annualPropTax - nyStdDed);
+  near(y1.caTaxBenefit, ded * 0.1085, 1, 'benefit equals the uncapped deduction times the rate');
+  assert.ok(y1.annualPropTax > 150000, 'fixture actually exceeds the old fake cap');
 });
 test('NJ: the buyer pays no transfer tax at purchase; the exit carries the realty transfer fee', () => {
   const m = run({ inState: 'NJ', inPrice: '3,500,000', inUseBox: false });

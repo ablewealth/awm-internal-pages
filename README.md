@@ -78,9 +78,9 @@ All figures are married filing jointly. The dollar amounts sit in two places:
 | NYS transfer tax (grantor side) | 0.4%, plus 0.25% more in a city of 1M+ on residential consideration of $3M+ | Tax Law 1402(a)(1)-(2) — verified against section text (TaxMCP, 2026-12) |
 | NY mansion tax (grantee/buyer pays, statewide) | flat 1% on residential consideration of $1M+ | Tax Law 1402-a — verified against section text (TaxMCP, 2026-12) |
 | NYC supplemental transfer tax (grantee/buyer pays, cities of 1M+) | 0.25% $2-3M, 0.5% $3-5M, 1.25% $5-10M, 2.25% $10-15M, 2.5% $15-20M, 2.75% $20-25M, 2.9% $25M+ | Tax Law 1402-b — verified against section text (TaxMCP, 2026-12) |
-| NYC CEPTV (grantor side) | 1% to $500K, 1.425% above | NYC Admin Code 11-2102; VERIFY, city code |
-| NYC mortgage recording tax | 1.8% under $500K, 1.925% at or above | NYC Admin Code; VERIFY, city code |
-| NY property tax deduction cap | $150,000 | NY IT-196; VERIFY at the yearly update |
+| NYC CEPTV (grantor side) | 1% to $500K, 1.425% above | NYC Admin Code 11-2102 — verified against section text (codelibrary.amlegal.com + NYC DOF RPTT page, 2026-12) |
+| NYC mortgage recording tax | 1.8% under $500K, 1.925% at or above (residential; all other mortgages of $500K+ pay 2.8%) | Tax Law 253 / 253-a + NYS MT-15 Schedule C Table 4 (basic 0.5% + MCTD additional 0.30% + city 1.00%/1.125%); NYC DOF MRT page — verified 2026-12 |
+| NY property tax deduction | uncapped: real property taxes are fully deductible on the NY return; state and local income taxes are NOT deductible | Tax Law 615 and 615(c)(1); NY DTF IT-196 instructions — verified against section text (TaxMCP, 2026-12). The earlier $150K cap did not exist in any primary source and was removed. |
 | NY standard deduction | $16,050 | NY yearly indexing; the page default must move with it |
 
 New York payer rules, per the statute: the 1402 base tax is the grantor's (seller's), so it follows the
@@ -114,12 +114,12 @@ After updating, change `TAX.baseYear` and the First Tax Year default together, t
 The Tax Assumptions card selects the state. The layers differ in what they model:
 
 - **California** (the original layer): Prop 13 assessed-value cap, the $7K homeowner exemption, the $1M mortgage limit, the itemized haircut, Measure ULA at exit inside the city.
-- **New York**: market-value property tax (no cap), the $750K federal mortgage limit, property tax deductible on the NY return up to $150K, state income tax not deductible, the NY standard deduction input. Purchase: the buyer always pays the graduated mansion tax; the 0.4% NYS tax and the NYC CEPTV follow the seller-pays checkbox. In the city the buyer also pays the mortgage recording tax on the loan. Exit: 0.4% plus the CEPTV and the supplemental tax in the city.
+- **New York**: market-value property tax (no cap), the $750K federal mortgage limit, property tax fully deductible on the NY return (no dollar cap; state income tax not deductible, Tax Law 615), the NY standard deduction input. Purchase: the buyer always pays the flat 1% mansion tax; the 0.4% NYS tax and the NYC CEPTV follow the seller-pays checkbox. In the city the buyer also pays the mortgage recording tax on the loan. Exit: 0.4% plus the CEPTV and the supplemental tax in the city.
 - **New Jersey**: market-value property tax, the $750K mortgage limit, property tax deductible in full. The buyer pays no transfer tax at purchase; at exit the seller carries the realty transfer fee plus the tiered mansion fee for residential sales over $1M (seller-paid since July 2025).
 - **Florida** — no state income tax, so no state deduction benefit and no state capital gains. Purchase: the 199.133 intangible tax (2 mills on the new note) is always the buyer's; the 201.02 doc stamp (0.7%, consideration including the mortgage) is the grantor's behind the seller-pays checkbox. Exit: the doc stamp on the sale. Save Our Homes caps assessment growth at the lower of 3% or the index rate (homestead assumed).
 - **None / other**: no state income tax benefit and no state capital gains; the transfer tax percent stays a free input. Use it for states without a layer here, with the state line supplied by the AWM tax skill where one exists.
 
-State figures live in the `TAX` table with the sources above; the NY/NJ rows are marked VERIFY and should be confirmed against the firm's tax references at the yearly update.
+State figures live in the `TAX` table with the sources above. NY transfer-tax, MRT and deduction figures are verified against primary sources (2026-12, TaxMCP section text plus the NYC/NYS codes); the NJ realty-fee/mansion rows and the NY standard deduction remain VERIFY items for the yearly update. The verification pass is `verify_tax_figures` in the AWM tax skill's year-rollover procedure.
 
 ## Loan Review export
 

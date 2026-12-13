@@ -563,7 +563,9 @@ var TAX = {
     { over: 2000000, rate: 0.0025 }, { over: 0, rate: 0 }
   ],
   nyMrtHigh: 0.01925, nyMrtLow: 0.018, // NYC mortgage recording tax on the mortgage, by loan size
-  nyPropTaxDedCap: 150000,     // NY caps the real property tax deduction on the NY return (IT-196)
+  // NY real property taxes are deductible on the NY return with NO dollar cap (Tax Law 615; NY DTF
+  // IT-196 instructions: state and local taxes are not subject to the federal SALT limit). State and
+  // local INCOME taxes are NOT deductible on the NY return (Tax Law 615(c)(1)), verified 2026-12-13.
   njRealtyFeeTiers: [           // NJ realty transfer fee, per $500 of consideration (N.J.S.A. 46:1A-1)
     { over: 850000, rate: 5.85 }, { over: 550000, rate: 4.80 }, { over: 350000, rate: 4.40 }, { over: 0, rate: 2.90 }
   ],
@@ -941,10 +943,11 @@ function runModel(opts) {
       var adjCAStdDed = caStdDed * idx;
       caTaxBenefit = Math.max(0, caItemized - adjCAStdDed) * caRate + caBoxBenefit;
     } else if (stateSel === 'NY') {
-      // New York: mortgage interest follows the federal $750K acquisition-debt limit; property tax is deductible
-      // on the NY return up to $150K; state and local income tax is NOT deductible on the NY return.
+      // New York: mortgage interest follows the federal $750K acquisition-debt limit; property tax is
+      // FULLY deductible on the NY return (no cap, Tax Law 615); state and local income tax is NOT
+      // deductible on the NY return (Tax Law 615(c)(1)).
       var nyMortIntDed = yrInterest * mortgageShare(TAX.fedMortgageLimit, avgMortBal);
-      var nyItemized = nyMortIntDed + Math.min(annualPropTax, TAX.nyPropTaxDedCap) + boxInvInt;
+      var nyItemized = nyMortIntDed + annualPropTax + boxInvInt;
       caTaxBenefit = Math.max(0, nyItemized - nyStdDed * idx) * caRate + caBoxBenefit;
     } else if (stateSel === 'NJ') {
       // New Jersey: follows the federal $750K mortgage limit; property tax deductible, but the NJ return taxes
